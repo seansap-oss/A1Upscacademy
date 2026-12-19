@@ -1,0 +1,20 @@
+{
+  "name": "A1 UPSC Academy",
+  "short_name": "A1 UPSC",
+  "description": "Civil Services coaching platform with live Zoom classes, Prelims CBT mocks, Mains evaluation, daily current affairs, and modular admin controls.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#FFFFFF",
+  "theme_color": "#1747E5",
+  "categories": ["education", "productivity"],
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

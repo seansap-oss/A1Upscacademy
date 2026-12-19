@@ -1,0 +1,561 @@
+import { FormEvent, useEffect, useState } from 'react';
+import { Smartphone, Share, PlusSquare, X, Check, LogOut } from 'lucide-react';
+import { Navbar } from './components/Navbar';
+import { StorefrontView } from './components/StorefrontView';
+import { DashboardView } from './components/DashboardView';
+import { UpscLabView } from './components/UpscLabView';
+import { LiveStudioView } from './components/LiveStudioView';
+import { AdminStudioView } from './components/AdminStudioView';
+import {
+  ACCENT_PRESETS,
+  COURSES,
+  DEFAULT_BRAND_CONFIG,
+  INITIAL_CURRENT_AFFAIRS,
+  INITIAL_LIVE_SESSIONS,
+  INITIAL_MAINS_SUBMISSIONS,
+  PACKAGE_TIERS,
+  PRELIMS_QUESTIONS,
+} from './data/seedData';
+import { api } from './lib/api';
+import {
+  AuthUser,
+  BrandConfig,
+  CourseItem,
+  CurrentAffairItem,
+  LiveSession,
+  MainsSubmission,
+  OrderRecord,
+  PackageTier,
+  SupportInquiry,
+  VideoAsset,
+  ViewId,
+} from './types';
+import { APP_BUILD_LABEL, APP_BUILD_TIME } from './version';
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+
+export default function App() {
+  const [brand, setBrand] = useState<BrandConfig>(DEFAULT_BRAND_CONFIG);
+  const [sessions, setSessions] = useState<LiveSession[]>(INITIAL_LIVE_SESSIONS);
+  const [submissions, setSubmissions] = useState<MainsSubmission[]>(INITIAL_MAINS_SUBMISSIONS);
+  const [affairs, setAffairs] = useState<CurrentAffairItem[]>(INITIAL_CURRENT_AFFAIRS);
+  const [videos, setVideos] = useState<VideoAsset[]>([]);
+  const [inquiries, setInquiries] = useState<SupportInquiry[]>([]);
+  const [orders, setOrders] = useState<OrderRecord[]>([]);
+  const [apiOnline, setApiOnline] = useState(false);
+
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [loginEmail, setLoginEmail] = useState('admin@a1upsc.in');
+  const [loginPassword, setLoginPassword] = useState('admin123');
+  const [loginError, setLoginError] = useState('');
+
+  const [activeView, setActiveView] = useState<ViewId>('storefront');
+  const [toast, setToast] = useState<string | null>(null);
+  const [showPwaModal, setShowPwaModal] = useState(false);
+  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+
+  // Purge any legacy brand keys and old service worker caches on mount
+  useEffect(() => {
+    try {
+      Object.keys(window.localStorage).forEach((k) => {
+        if (k.startsWith('sankalp_') || k === 'a1_upsc_brand_v2') {
+          window.localStorage.removeItem(k);
+        }
+      });
+      if ('caches' in window) {
+        window.caches.keys().then((names) => {
+          names
+            .filter((n) => n.startsWith('sankalp-'))
+            .forEach((n) => window.caches.delete(n));
+        });
+      }
+    } catch {
+      // ignore storage errors
+    }
+
+    // Bootstrap from Phase 2 API
+    api
+      .bootstrap()
+      .then((data) => {
+        setApiOnline(true);
+        if (data.brand) setBrand(data.brand);
+        if (data.sessions) setSessions(data.sessions);
+        if (data.mainsSubmissions) setSubmissions(data.mainsSubmissions);
+        if (data.currentAffairs) setAffairs(data.currentAffairs);
+        if (data.videos) setVideos(data.videos);
+        if (data.inquiries) setInquiries(data.inquiries);
+        if (data.orders) setOrders(data.orders);
+      })
+      .catch(() => {
+        setApiOnline(false);
+      });
+
+    // Restore auth session if token exists
+    if (window.localStorage.getItem('a1_auth_token')) {
+      api
+        .me()
+        .then((res) => setCurrentUser(res.user))
+        .catch(() => window.localStorage.removeItem('a1_auth_token'));
+    }
+  }, []);
+
+  // Apply dynamic accent CSS variables & browser title
+  useEffect(() => {
+    const hexToRgb = (hex: string) => {
+      const clean = hex.replace('#', '');
+      const r = parseInt(clean.slice(0, 2), 16);
+      const g = parseInt(clean.slice(2, 4), 16);
+      const b = parseInt(clean.slice(4, 6), 16);
+      return `${r} ${g} ${b}`;
+    };
+    const preset = ACCENT_PRESETS.find((p) => p.id === brand.accent) ?? ACCENT_PRESETS[0];
+    document.documentElement.style.setProperty('--brand-primary', preset.primary);
+    document.documentElement.style.setProperty('--brand-primary-rgb', hexToRgb(preset.primary));
+    document.documentElement.style.setProperty('--brand-soft-rgb', hexToRgb(preset.soft));
+    document.documentElement.style.setProperty('--brand-dark-rgb', hexToRgb(preset.dark));
+    document.title = `${brand.academyName} (${APP_BUILD_LABEL})`;
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', preset.primary);
+    }
+  }, [brand.accent, brand.academyName]);
+
+  useEffect(() => {
+    const handler = (e: Event) => {
+      e.preventDefault();
+      setDeferredPrompt(e as BeforeInstallPromptEvent);
+    };
+    window.addEventListener('beforeinstallprompt', handler);
+    return () => window.removeEventListener('beforeinstallprompt', handler);
+  }, []);
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => {
+      setToast((curr) => (curr === msg ? null : curr));
+    }, 3200);
+  };
+
+  const handleBrandChange = (next: BrandConfig) => {
+    setBrand(next);
+    if (apiOnline) {
+      api.updateBrand(next).catch(() => {});
+    }
+  };
+
+  const handleSelectPlan = (planId: PackageTier['id']) => {
+    const pkg = PACKAGE_TIERS.find((p) => p.id === planId);
+    if (!pkg) return;
+    handleBrandChange({
+      ...brand,
+      activePlanId: planId,
+      modules: {
+        liveStudio: pkg.includedModules.includes('liveStudio'),
+        prelimsCbt: pkg.includedModules.includes('prelimsCbt'),
+        mainsEval: pkg.includedModules.includes('mainsEval'),
+        currentAffairs: pkg.includedModules.includes('currentAffairs'),
+        drmWatermark: pkg.includedModules.includes('drmWatermark'),
+        funnelsAndCoupons: pkg.includedModules.includes('funnelsAndCoupons'),
+        community: pkg.includedModules.includes('community'),
+        pwaInstallPrompt: pkg.includedModules.includes('pwaInstallPrompt'),
+      },
+    });
+    showToast(`Switched active package to ${pkg.name}.`);
+  };
+
+  const handleEnrollCourse = async (course: CourseItem, couponCode?: string) => {
+    try {
+      const { order } = await api.createOrder({
+        userEmail: currentUser?.email || 'student@a1upsc.in',
+        courseId: course.id,
+        courseTitle: course.title,
+        originalInr: course.price,
+        couponCode,
+      });
+      setOrders((prev) => [order, ...prev]);
+      showToast(
+        `Enrolled! Order ${order.id} · ₹${order.amountInr.toLocaleString('en-IN')}${
+          order.couponCode ? ` (${order.couponCode})` : ''
+        }`
+      );
+    } catch {
+      showToast(`Demo checkout queued for "${course.title}".`);
+    }
+  };
+
+  const handleSubmitInquiry = async (payload: {
+    name: string;
+    contactMethod: string;
+    contactValue: string;
+    setupType: string;
+  }) => {
+    if (apiOnline) {
+      const { inquiry } = await api.createInquiry(payload);
+      setInquiries((prev) => [inquiry, ...prev]);
+    } else {
+      setInquiries((prev) => [
+        {
+          id: `inq-${Date.now()}`,
+          ...payload,
+          status: 'New',
+          createdAt: new Date().toLocaleString('en-IN'),
+        },
+        ...prev,
+      ]);
+    }
+  };
+
+  const handleAddSession = (created: LiveSession) => {
+    setSessions((prev) => [created, ...prev]);
+    if (apiOnline) {
+      api
+        .createSession(created)
+        .then(({ session }) => {
+          setSessions((prev) => prev.map((s) => (s.id === created.id ? session : s)));
+        })
+        .catch(() => {});
+    }
+  };
+
+  const handleToggleSessionBookmark = (id: string) => {
+    const target = sessions.find((s) => s.id === id);
+    const nextBookmarked = !target?.bookmarked;
+    setSessions((prev) => prev.map((s) => (s.id === id ? { ...s, bookmarked: nextBookmarked } : s)));
+    if (apiOnline) {
+      api.updateSession(id, { bookmarked: nextBookmarked }).catch(() => {});
+    }
+    showToast('Updated reminder.');
+  };
+
+  const handleUpdateSubmission = (updated: MainsSubmission) => {
+    setSubmissions((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+    if (apiOnline) {
+      api
+        .evaluateMains(updated.id, {
+          score: updated.score,
+          feedback: updated.feedback,
+          rubric: updated.rubric,
+        })
+        .catch(() => {});
+    }
+  };
+
+  const handleToggleSaveAffair = (id: string) => {
+    setAffairs((prev) => prev.map((a) => (a.id === id ? { ...a, saved: !a.saved } : a)));
+    if (apiOnline) {
+      api.toggleAffairBookmark(id).catch(() => {});
+    }
+    showToast('Updated saved briefs.');
+  };
+
+  const handleAddVideo = async (payload: {
+    title: string;
+    course: string;
+    duration: string;
+    sizeMb: number;
+    resolution: string;
+    drmEnabled: boolean;
+  }) => {
+    if (apiOnline) {
+      const { video } = await api.createVideo(payload);
+      setVideos((prev) => [video, ...prev]);
+    } else {
+      setVideos((prev) => [
+        {
+          id: `vid-${Date.now()}`,
+          ...payload,
+          status: 'Encoding',
+          uploadedAt: new Date().toISOString().slice(0, 10),
+        },
+        ...prev,
+      ]);
+    }
+  };
+
+  const handleMarkVideoReady = async (id: string) => {
+    setVideos((prev) => prev.map((v) => (v.id === id ? { ...v, status: 'Ready' } : v)));
+    if (apiOnline) {
+      await api.updateVideo(id, { status: 'Ready' });
+    }
+    showToast('HLS DRM encoding complete — ready on CDN.');
+  };
+
+  const handleUpdateInquiryStatus = async (id: string, status: SupportInquiry['status']) => {
+    setInquiries((prev) => prev.map((i) => (i.id === id ? { ...i, status } : i)));
+    if (apiOnline) {
+      await api.updateInquiryStatus(id, status);
+    }
+    showToast(`Marked lead as ${status}.`);
+  };
+
+  const handleLogin = async (e: FormEvent) => {
+    e.preventDefault();
+    setLoginError('');
+    try {
+      const { token, user } = await api.login(loginEmail, loginPassword);
+      window.localStorage.setItem('a1_auth_token', token);
+      setCurrentUser(user);
+      setShowAuthModal(false);
+      showToast(`Signed in as ${user.name} (${user.role})`);
+    } catch (err) {
+      setLoginError(err instanceof Error ? err.message : 'Login failed.');
+    }
+  };
+
+  const handleLogout = () => {
+    window.localStorage.removeItem('a1_auth_token');
+    setCurrentUser(null);
+    setShowAuthModal(false);
+    showToast('Signed out.');
+  };
+
+  const handleInstallPwa = async () => {
+    if (deferredPrompt) {
+      await deferredPrompt.prompt();
+      setDeferredPrompt(null);
+      setShowPwaModal(false);
+    } else {
+      setShowPwaModal(true);
+    }
+  };
+
+  return (
+    <div className="min-h-screen flex flex-col bg-white pb-20 md:pb-10">
+      <Navbar
+        activeView={activeView}
+        onSelectView={setActiveView}
+        brand={brand}
+        onOpenPwaModal={handleInstallPwa}
+        onOpenAuthModal={() => setShowAuthModal(true)}
+        currentUser={currentUser}
+        apiOnline={apiOnline}
+      />
+
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 pt-8 sm:pt-10">
+        {activeView === 'storefront' && (
+          <StorefrontView
+            brand={brand}
+            courses={COURSES}
+            packages={PACKAGE_TIERS}
+            onNavigate={setActiveView}
+            onSelectPlan={handleSelectPlan}
+            onOpenPwaModal={handleInstallPwa}
+            onEnrollCourse={handleEnrollCourse}
+            onSubmitInquiry={handleSubmitInquiry}
+            onToast={showToast}
+          />
+        )}
+
+        {activeView === 'dashboard' && (
+          <DashboardView
+            brand={brand}
+            courses={COURSES}
+            onNavigate={setActiveView}
+            onToast={showToast}
+          />
+        )}
+
+        {activeView === 'upsc' && (
+          <UpscLabView
+            brand={brand}
+            questions={PRELIMS_QUESTIONS}
+            submissions={submissions}
+            onUpdateSubmission={handleUpdateSubmission}
+            currentAffairs={affairs}
+            onToggleSaveAffair={handleToggleSaveAffair}
+            onToast={showToast}
+          />
+        )}
+
+        {activeView === 'live' && (
+          <LiveStudioView
+            sessions={sessions}
+            onAddSession={handleAddSession}
+            onToggleBookmark={handleToggleSessionBookmark}
+            onToast={showToast}
+          />
+        )}
+
+        {activeView === 'admin' && (
+          <AdminStudioView
+            brand={brand}
+            onChangeBrand={handleBrandChange}
+            videos={videos}
+            onAddVideo={handleAddVideo}
+            onMarkVideoReady={handleMarkVideoReady}
+            inquiries={inquiries}
+            onUpdateInquiryStatus={handleUpdateInquiryStatus}
+            orders={orders}
+            apiOnline={apiOnline}
+            onToast={showToast}
+          />
+        )}
+      </main>
+
+      <footer className="max-w-7xl w-full mx-auto px-4 sm:px-6 pt-6 pb-4 border-t-2 border-ink flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs">
+        <span className="font-editorial font-bold text-base text-ink">{brand.academyName}</span>
+        <span className="font-mono text-[11px] text-muted">
+          {APP_BUILD_LABEL} · Built {APP_BUILD_TIME} · {apiOnline ? 'API Connected' : 'Local Fallback'}
+        </span>
+      </footer>
+
+      {/* Auth Modal */}
+      {showAuthModal && (
+        <div className="fixed inset-0 z-50 bg-ink/60 flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-white border-2 border-ink p-6 space-y-5">
+            <div className="flex items-center justify-between border-b border-ink pb-3">
+              <div>
+                <h2 className="font-editorial font-bold text-2xl text-ink">
+                  {currentUser ? 'Account Session' : 'Sign In'}
+                </h2>
+                <p className="font-mono text-[10px] uppercase text-muted">
+                  HMAC Token + scrypt Password Auth (/api/auth/login)
+                </p>
+              </div>
+              <button onClick={() => setShowAuthModal(false)} className="p-1 hover:bg-paper">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {currentUser ? (
+              <div className="space-y-4">
+                <div className="border border-line bg-paper p-4 space-y-1">
+                  <div className="font-semibold text-base text-ink">{currentUser.name}</div>
+                  <div className="font-mono text-xs text-muted">{currentUser.email}</div>
+                  <div className="inline-block mt-2 font-mono text-[10px] uppercase font-semibold bg-brand text-white px-2 py-0.5">
+                    {currentUser.role}
+                  </div>
+                </div>
+                <button
+                  onClick={handleLogout}
+                  className="w-full inline-flex items-center justify-center gap-2 border border-ink py-2.5 text-xs font-bold uppercase tracking-wider hover:bg-ink hover:text-white transition-colors"
+                >
+                  <LogOut className="w-4 h-4" /> Sign Out
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleLogin} className="space-y-4">
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { label: 'Super Admin', email: 'admin@a1upsc.in', pass: 'admin123' },
+                    { label: 'Faculty', email: 'faculty@a1upsc.in', pass: 'faculty123' },
+                    { label: 'Evaluator', email: 'evaluator@a1upsc.in', pass: 'eval123' },
+                    { label: 'Student', email: 'student@a1upsc.in', pass: 'student123' },
+                  ].map((acct) => (
+                    <button
+                      type="button"
+                      key={acct.label}
+                      onClick={() => {
+                        setLoginEmail(acct.email);
+                        setLoginPassword(acct.pass);
+                      }}
+                      className="border border-line bg-paper hover:border-ink px-2.5 py-1.5 text-left font-mono text-[10px]"
+                    >
+                      <div className="font-semibold text-ink">{acct.label}</div>
+                      <div className="text-muted truncate">{acct.email}</div>
+                    </button>
+                  ))}
+                </div>
+
+                <div className="space-y-3">
+                  <div>
+                    <label className="font-mono text-[10px] uppercase text-muted font-semibold">Email</label>
+                    <input
+                      required
+                      type="email"
+                      value={loginEmail}
+                      onChange={(e) => setLoginEmail(e.target.value)}
+                      className="mt-1 w-full border border-ink px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-mono text-[10px] uppercase text-muted font-semibold">Password</label>
+                    <input
+                      required
+                      type="password"
+                      value={loginPassword}
+                      onChange={(e) => setLoginPassword(e.target.value)}
+                      className="mt-1 w-full border border-ink px-3 py-2 text-sm"
+                    />
+                  </div>
+                </div>
+
+                {loginError && (
+                  <div className="text-xs font-semibold text-signal border border-signal bg-[#FDF1EF] px-3 py-2">
+                    {loginError}
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  className="w-full bg-brand hover:bg-brand-dark text-white py-2.5 text-xs font-bold uppercase tracking-wider"
+                >
+                  Sign In
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* PWA Install Modal */}
+      {showPwaModal && (
+        <div className="fixed inset-0 z-50 bg-ink/60 flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-white border-2 border-ink p-6 space-y-5">
+            <div className="flex items-start justify-between gap-3 border-b border-ink pb-3">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 bg-ink text-accent flex items-center justify-center shrink-0">
+                  <Smartphone className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="font-editorial font-bold text-xl text-ink">Install Mobile App</h2>
+                  <p className="font-mono text-[10px] uppercase text-muted">iPhone & Android PWA</p>
+                </div>
+              </div>
+              <button onClick={() => setShowPwaModal(false)} className="p-1 hover:bg-paper">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-sm">
+              <div className="border border-line bg-paper p-4 space-y-2">
+                <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-brand">
+                  iPhone (Safari)
+                </div>
+                <p className="flex items-center gap-2 text-ink">
+                  <Share className="w-4 h-4 shrink-0" />
+                  <span>1. Tap <strong>Share</strong> in Safari’s bottom bar.</span>
+                </p>
+                <p className="flex items-center gap-2 text-ink">
+                  <PlusSquare className="w-4 h-4 shrink-0" />
+                  <span>2. Select <strong>Add to Home Screen</strong>.</span>
+                </p>
+              </div>
+              <p className="text-xs text-muted leading-relaxed">
+                Later phases wrap this exact API into native Play Store and App Store builds with hardware DRM screenshot blocking.
+              </p>
+            </div>
+
+            <button
+              onClick={() => setShowPwaModal(false)}
+              className="w-full bg-ink text-white py-2.5 text-xs font-bold uppercase tracking-wider"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      )}
+
+      {toast && (
+        <div className="fixed bottom-24 md:bottom-6 right-4 sm:right-6 z-50 max-w-sm bg-ink text-white border-l-4 border-accent px-4 py-3 flex items-center gap-2.5 text-xs font-semibold">
+          <Check className="w-4 h-4 text-accent shrink-0" />
+          <span>{toast}</span>
+        </div>
+      )}
+    </div>
+  );
+}
