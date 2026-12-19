@@ -1,9 +1,10 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { Check, RotateCcw, ExternalLink } from 'lucide-react';
 import { ACCENT_PRESETS, COMPETITOR_ROWS, DEFAULT_BRAND_CONFIG, TEAM_ROLES } from '../data/seedData';
-import { BrandConfig, ModuleFlags, OrderRecord, SupportInquiry, TenantRecord, VideoAsset } from '../types';
+import { BrandConfig, ModuleFlags, OrderRecord, SupportInquiry, TenantRecord, UpiSettings, VideoAsset } from '../types';
 import { api } from '../lib/api';
 import { APP_BUILD_LABEL, APP_BUILD_TIME, GITHUB_REPO_URL } from '../version';
+import { AnalyticsAiPanel, ErpSalesPanel } from './OwnerErpTabs';
 
 interface AdminStudioViewProps {
   brand: BrandConfig;
@@ -14,6 +15,9 @@ interface AdminStudioViewProps {
   inquiries: SupportInquiry[];
   onUpdateInquiryStatus: (id: string, status: SupportInquiry['status']) => Promise<void>;
   orders: OrderRecord[];
+  upiSettings: UpiSettings;
+  onVerifyOrder: (id: string, status: 'Verified' | 'Rejected') => Promise<void>;
+  onSaveUpiSettings: (settings: UpiSettings) => Promise<void>;
   tenants: TenantRecord[];
   onAddTenant: (payload: { name: string; slug: string; mode: TenantRecord['mode']; planId: TenantRecord['planId']; domain: string }) => Promise<void>;
   onUpdateTenantStatus: (id: string, status: TenantRecord['status']) => Promise<void>;
@@ -32,7 +36,7 @@ const MODULE_META: { key: keyof ModuleFlags; label: string; desc: string; source
   { key: 'pwaInstallPrompt', label: 'Mobile PWA Install Link', desc: 'Displays Safari Add-to-Home-Screen prompt in top notice rail.', source: 'Web App' },
 ];
 
-type AdminTab = 'brand' | 'modules' | 'academies' | 'videos' | 'leads' | 'orders' | 'integrations' | 'teams' | 'market';
+type AdminTab = 'erp' | 'analytics' | 'brand' | 'modules' | 'academies' | 'videos' | 'leads' | 'orders' | 'integrations' | 'teams' | 'market';
 
 export function AdminStudioView({
   brand,
@@ -43,13 +47,16 @@ export function AdminStudioView({
   inquiries,
   onUpdateInquiryStatus,
   orders,
+  upiSettings,
+  onVerifyOrder,
+  onSaveUpiSettings,
   tenants,
   onAddTenant,
   onUpdateTenantStatus,
   apiOnline,
   onToast,
 }: AdminStudioViewProps) {
-  const [tab, setTab] = useState<AdminTab>('brand');
+  const [tab, setTab] = useState<AdminTab>('erp');
   const [videoTitle, setVideoTitle] = useState('');
   const [videoCourse, setVideoCourse] = useState('Integrated GS Foundation 2027');
   const [videoRes, setVideoRes] = useState('1080p HLS');
@@ -145,12 +152,13 @@ export function AdminStudioView({
 
         <div className="flex flex-wrap items-center gap-1">
           {([
+            { id: 'erp', label: 'ERP & Sales' },
+            { id: 'analytics', label: 'Analytics & AI' },
             { id: 'brand', label: 'Brand' },
             { id: 'modules', label: 'Modules' },
             { id: 'academies', label: `Academies (${tenants.length})` },
             { id: 'videos', label: `Videos (${videos.length})` },
             { id: 'leads', label: `Leads (${inquiries.length})` },
-            { id: 'orders', label: `Orders (${orders.length})` },
             { id: 'integrations', label: 'Integrations' },
             { id: 'teams', label: 'Teams' },
             { id: 'market', label: 'Benchmark' },
@@ -169,6 +177,20 @@ export function AdminStudioView({
           ))}
         </div>
       </div>
+
+      {/* OWNER ERP & SALES */}
+      {tab === 'erp' && (
+        <ErpSalesPanel
+          orders={orders}
+          upiSettings={upiSettings}
+          onVerifyOrder={onVerifyOrder}
+          onSaveUpiSettings={onSaveUpiSettings}
+          onToast={onToast}
+        />
+      )}
+
+      {/* TRAFFIC & AI INTEREST TRACKER */}
+      {tab === 'analytics' && <AnalyticsAiPanel onToast={onToast} />}
 
       {/* BRAND & PALETTE */}
       {tab === 'brand' && (

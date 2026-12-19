@@ -1,19 +1,23 @@
 import {
   AiAnalysisResult,
+  AnalyticsSummary,
   AuthUser,
   BrandConfig,
   CurrentAffairItem,
+  LearnerSegment,
   LiveSession,
   MainsSubmission,
   OrderRecord,
   SupportInquiry,
   TenantRecord,
+  UpiSettings,
   VideoAsset,
 } from '../types';
 
 export interface BootstrapPayload {
   meta: { phase: string; version: string; updatedAt: string };
   brand: BrandConfig;
+  upiSettings: UpiSettings;
   sessions: LiveSession[];
   mainsSubmissions: MainsSubmission[];
   currentAffairs: CurrentAffairItem[];
@@ -160,6 +164,32 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ text, gsPaper }),
     }),
+  submitUpiOrder: (payload: {
+    userName: string;
+    userEmail: string;
+    courseId: string;
+    courseTitle: string;
+    originalInr: number;
+    couponCode?: string;
+    utrNumber: string;
+    learnerSegment: LearnerSegment;
+    stateRegion: string;
+  }) =>
+    request<{ order: OrderRecord }>('/payments/upi-submit', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  verifyOrder: (id: string, status: 'Verified' | 'Rejected') =>
+    request<{ order: OrderRecord }>(`/orders/${id}/verify`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    }),
+  updateUpiSettings: (settings: UpiSettings) =>
+    request<{ upiSettings: UpiSettings }>('/erp/upi-settings', {
+      method: 'PUT',
+      body: JSON.stringify(settings),
+    }),
+  analyticsSummary: () => request<AnalyticsSummary>('/analytics/summary'),
   integrationsStatus: () =>
     request<{
       phase: string;

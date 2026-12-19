@@ -39,6 +39,7 @@ import {
 } from 'lucide-react';
 import { AuthUser, BrandConfig, ViewId } from '../types';
 import { PRODUCT_MENU_ITEMS, SOLUTION_COLUMNS } from '../data/solutionsData';
+import { trackEvent } from '../lib/tracker';
 
 interface NavbarProps {
   activeView: ViewId;
@@ -117,6 +118,7 @@ export function Navbar({
   const handleExamPick = (label: string, target: ViewId) => {
     setOpenMenu(null);
     setMobileOpen(false);
+    trackEvent('exam_interest', label);
     onSelectView(target);
     onToast(`Opened ${label} workspace`);
   };
@@ -124,6 +126,7 @@ export function Navbar({
   const handleProductPick = (title: string, target: ViewId) => {
     setOpenMenu(null);
     setMobileOpen(false);
+    trackEvent('button_click', `Product → ${title}`);
     onSelectView(target);
     onToast(`Switched to ${title}`);
   };

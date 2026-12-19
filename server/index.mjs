@@ -13,8 +13,8 @@ const DATA_DIR = path.join(__dirname, 'data');
 const DB_PATH = path.join(DATA_DIR, 'db.json');
 
 const PORT = Number(process.env.PORT || 3001);
-const APP_PHASE = 'Phase 5';
-const APP_VERSION = 'v5.0.0';
+const APP_PHASE = 'Phase 6';
+const APP_VERSION = 'v6.0.0';
 const DIST_DIR = path.resolve(__dirname, '..', 'dist');
 const IS_PROD = process.env.NODE_ENV === 'production';
 const REQUIRE_AUTH = process.env.REQUIRE_AUTH === 'true';
@@ -125,7 +125,20 @@ function seedDatabase() {
       { id: 'inq-2', name: 'Suresh Verma', contactMethod: 'Email', contactValue: 'suresh@vermaclasses.in', setupType: 'Single Teacher / Solo Creator', status: 'Contacted', createdAt: '2026-12-19 20:40 IST' },
     ],
     orders: [
-      { id: 'ORD-A1-9041', userEmail: 'student@a1upsc.in', courseId: 'prelims-power-test', courseTitle: 'Prelims CBT Test Series (36 Tests)', amountInr: 4799, originalInr: 5999, couponCode: 'A1EARLY20', status: 'Paid (Demo)', createdAt: '2026-12-19 18:12 IST' },
+      { id: 'ORD-A1-9041', userName: 'Aarav Sharma', userEmail: 'student@a1upsc.in', courseId: 'prelims-power-test', courseTitle: 'Prelims CBT Test Series (36 Tests)', amountInr: 4799, originalInr: 5999, couponCode: 'A1EARLY20', paymentMethod: 'UPI QR', utrNumber: '435581920411', learnerSegment: 'College Student', stateRegion: 'Uttar Pradesh', status: 'Verified', createdAt: '2026-12-19 18:12 IST' },
+    ],
+    upiSettings: {
+      upiId: 'a1upscacademy@upi',
+      payeeName: 'A1 Upsc Academy',
+      notePrefix: 'A1UPSC',
+      instructions: 'Scan using PhonePe, Google Pay, Paytm, or BHIM. Enter your 12-digit UTR number below so our ERP verifies your enrollment with 0% gateway fee.',
+    },
+    analyticsEvents: [
+      { id: 'ev-1', sessionId: 'ses-seed1', eventType: 'page_view', label: 'Home Storefront', country: 'India', stateRegion: 'Delhi', segment: 'College Student', device: 'Desktop', referrer: 'Direct', createdAt: '2026-12-20 03:50 IST' },
+      { id: 'ev-2', sessionId: 'ses-seed1', eventType: 'exam_interest', label: 'UPSC CSE', country: 'India', stateRegion: 'Delhi', segment: 'College Student', device: 'Desktop', referrer: 'Direct', createdAt: '2026-12-20 03:51 IST' },
+      { id: 'ev-3', sessionId: 'ses-seed2', eventType: 'article_read', label: 'One Nation, One Subscription', country: 'India', stateRegion: 'Uttar Pradesh', segment: 'Full-Time Aspirant', device: 'Mobile', referrer: 'Google', createdAt: '2026-12-20 03:52 IST' },
+      { id: 'ev-4', sessionId: 'ses-seed3', eventType: 'button_click', label: 'Pricing → UPSC Pro', country: 'India', stateRegion: 'Maharashtra', segment: 'Working Professional', device: 'Mobile', referrer: 'Instagram', createdAt: '2026-12-20 03:55 IST' },
+      { id: 'ev-5', sessionId: 'ses-seed4', eventType: 'exam_interest', label: 'State PSC', country: 'India', stateRegion: 'Bihar', segment: 'School Student', device: 'Mobile', referrer: 'YouTube', createdAt: '2026-12-20 03:58 IST' },
     ],
     tenants: [
       { id: 'ten-a1', name: 'A1 Upsc Academy', slug: 'a1-upsc', mode: 'Hybrid Institute', planId: 'upsc-pro', status: 'Active', domain: 'a1upscacademy.in', studentsCount: 18940, createdAt: '2026-10-12' },
@@ -165,6 +178,12 @@ function loadDb() {
     }
     if (!Array.isArray(parsed.tenants)) {
       parsed.tenants = seedDatabase().tenants;
+    }
+    if (!parsed.upiSettings) {
+      parsed.upiSettings = seedDatabase().upiSettings;
+    }
+    if (!Array.isArray(parsed.analyticsEvents)) {
+      parsed.analyticsEvents = seedDatabase().analyticsEvents;
     }
     return parsed;
   } catch {
@@ -371,6 +390,7 @@ const server = http.createServer(async (req, res) => {
         inquiries: db.inquiries,
         orders: db.orders,
         tenants: db.tenants,
+        upiSettings: db.upiSettings,
       });
     }
 
@@ -706,6 +726,172 @@ const server = http.createServer(async (req, res) => {
       db.orders.unshift(order);
       saveDb(db);
       return sendJson(req, res, 201, { order });
+    }
+
+    // Direct 0%-fee UPI QR order submission (goes straight to Owner ERP verification queue)
+    if (req.method === 'POST' && pathname === '/api/payments/upi-submit') {
+      if (isRateLimited(clientIp, 'upi', 15)) {
+        return sendJson(req, res, 429, { error: 'Too many requests. Please wait a minute.' });
+      }
+      const body = await readJsonBody(req);
+      const utr = String(body.utrNumber || '').replace(/[^a-zA-Z0-9]/g, '').slice(0, 24);
+      if (utr.length < 6) {
+        return sendJson(req, res, 400, { error: 'Enter a valid UPI UTR / transaction reference number (min 6 characters).' });
+      }
+      const calc = calculateDiscountedOrder({
+        originalInr: body.originalInr,
+        couponCode: body.couponCode,
+      });
+      const order = {
+        id: `ORD-UPI-${Math.floor(1000 + Math.random() * 9000)}`,
+        userName: String(body.userName || 'Student').trim().slice(0, 80),
+        userEmail: String(body.userEmail || 'student@a1upsc.in').trim().slice(0, 120),
+        courseId: String(body.courseId || ''),
+        courseTitle: String(body.courseTitle || 'Cohort Enrollment'),
+        originalInr: calc.originalInr,
+        amountInr: calc.amountInr,
+        couponCode: calc.appliedCoupon,
+        paymentMethod: 'UPI QR',
+        utrNumber: utr,
+        learnerSegment: String(body.learnerSegment || 'Unspecified'),
+        stateRegion: String(body.stateRegion || 'Not specified'),
+        status: 'Awaiting Verification',
+        createdAt: new Date().toLocaleString('en-IN', { hour12: true }),
+      };
+      db.orders.unshift(order);
+      saveDb(db);
+      return sendJson(req, res, 201, { order });
+    }
+
+    // ERP Order verify / reject
+    if (req.method === 'PATCH' && pathname.match(/^\/api\/orders\/[^/]+\/verify$/)) {
+      const guard = requireRole(req, ['Super Admin']);
+      if (!guard.ok) return sendJson(req, res, guard.status, { error: guard.error });
+      const id = pathname.split('/')[3];
+      const target = db.orders.find((o) => o.id === id);
+      if (!target) return sendJson(req, res, 404, { error: 'Order not found' });
+      const body = await readJsonBody(req);
+      target.status = body.status === 'Rejected' ? 'Rejected' : 'Verified';
+      saveDb(db);
+      return sendJson(req, res, 200, { order: target });
+    }
+
+    // ERP UPI settings update
+    if (req.method === 'PUT' && pathname === '/api/erp/upi-settings') {
+      const guard = requireRole(req, ['Super Admin']);
+      if (!guard.ok) return sendJson(req, res, guard.status, { error: guard.error });
+      const body = await readJsonBody(req);
+      if (!body.upiId || !String(body.upiId).includes('@')) {
+        return sendJson(req, res, 400, { error: 'Enter a valid UPI ID (e.g. yourname@okicici).' });
+      }
+      db.upiSettings = {
+        upiId: String(body.upiId).trim().slice(0, 80),
+        payeeName: String(body.payeeName || 'A1 Upsc Academy').trim().slice(0, 80),
+        notePrefix: String(body.notePrefix || 'A1UPSC').trim().slice(0, 20),
+        instructions: String(body.instructions || db.upiSettings.instructions).trim().slice(0, 300),
+      };
+      saveDb(db);
+      return sendJson(req, res, 200, { upiSettings: db.upiSettings });
+    }
+
+    // First-party Event & Interest Analytics Tracker
+    if (req.method === 'POST' && pathname === '/api/analytics/event') {
+      const body = await readJsonBody(req);
+      const country =
+        String(req.headers['cf-ipcountry'] || req.headers['x-vercel-ip-country'] || body.countryGuess || 'India').slice(0, 40);
+      const headerRegion = String(req.headers['x-vercel-ip-country-region'] || '').slice(0, 40);
+      const event = {
+        id: `ev-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+        sessionId: String(body.sessionId || 'anon').slice(0, 40),
+        eventType: String(body.eventType || 'button_click').slice(0, 40),
+        label: String(body.label || 'Unknown').slice(0, 120),
+        country,
+        stateRegion: String(body.stateRegion && body.stateRegion !== 'Not specified' ? body.stateRegion : headerRegion || 'Not specified').slice(0, 60),
+        segment: String(body.segment || 'Unspecified').slice(0, 40),
+        device: String(body.device || 'Desktop').slice(0, 20),
+        referrer: String(body.referrer || 'Direct').slice(0, 60),
+        createdAt: new Date().toLocaleString('en-IN', { hour12: true }),
+      };
+      db.analyticsEvents.unshift(event);
+      if (db.analyticsEvents.length > 500) {
+        db.analyticsEvents = db.analyticsEvents.slice(0, 500);
+      }
+      saveDb(db);
+      return sendJson(req, res, 201, { ok: true });
+    }
+
+    // Super Admin Analytics Summary + Rule-Based AI Insights
+    if (req.method === 'GET' && pathname === '/api/analytics/summary') {
+      const events = db.analyticsEvents || [];
+      const countBy = (arr, keyFn) => {
+        const map = new Map();
+        arr.forEach((item) => {
+          const k = keyFn(item);
+          map.set(k, (map.get(k) || 0) + 1);
+        });
+        return Array.from(map.entries())
+          .map(([label, count]) => ({ label, count }))
+          .sort((a, b) => b.count - a.count);
+      };
+
+      const targetMap = new Map();
+      events.forEach((e) => {
+        const key = `${e.eventType}::${e.label}`;
+        const prev = targetMap.get(key) || { label: e.label, eventType: e.eventType, count: 0 };
+        prev.count += 1;
+        targetMap.set(key, prev);
+      });
+      const topTargets = Array.from(targetMap.values()).sort((a, b) => b.count - a.count).slice(0, 8);
+      const byCountry = countBy(events, (e) => e.country || 'Unknown').slice(0, 6);
+      const byState = countBy(events, (e) => e.stateRegion || 'Not specified').slice(0, 6);
+      const bySegment = countBy(events, (e) => e.segment || 'Unspecified');
+      const byDevice = countBy(events, (e) => e.device || 'Desktop');
+      const byReferrer = countBy(events, (e) => e.referrer || 'Direct').slice(0, 6);
+      const byEventType = {};
+      events.forEach((e) => {
+        byEventType[e.eventType] = (byEventType[e.eventType] || 0) + 1;
+      });
+      const uniqueSessions = new Set(events.map((e) => e.sessionId)).size;
+
+      // Real actionable AI insights synthesized from tracked clicks
+      const aiInsights = [];
+      if (topTargets[0]) {
+        aiInsights.push(
+          `Highest engagement is "${topTargets[0].label}" (${topTargets[0].count} events) — feature it in your top hero CTA or run a free Zoom seminar on this topic.`
+        );
+      }
+      const topSeg = bySegment.find((s) => s.label !== 'Unspecified');
+      if (topSeg) {
+        aiInsights.push(
+          `Top identified audience group: ${topSeg.label} (${topSeg.count} events). Tailor batch timing & EMI messaging specifically for ${topSeg.label.toLowerCase()}s.`
+        );
+      }
+      const topState = byState.find((s) => s.label !== 'Not specified');
+      if (topState) {
+        aiInsights.push(
+          `Strongest regional interest from ${topState.label} (${topState.count} events) — consider adding a ${topState.label} State PCS mini test pack.`
+        );
+      }
+      const pendingUpi = (db.orders || []).filter((o) => o.status === 'Awaiting Verification').length;
+      if (pendingUpi > 0) {
+        aiInsights.push(
+          `${pendingUpi} direct UPI payment(s) awaiting verification in ERP → approve them quickly to convert learners while keeping 0% gateway fees.`
+        );
+      }
+
+      return sendJson(req, res, 200, {
+        totalEvents: events.length,
+        uniqueSessions,
+        byEventType,
+        topTargets,
+        byCountry,
+        byState,
+        bySegment,
+        byDevice,
+        byReferrer,
+        aiInsights,
+        recentEvents: events.slice(0, 15),
+      });
     }
 
     // AI analysis (Gemini live API with clean local fallback)

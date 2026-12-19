@@ -7,6 +7,8 @@ import { UpscLabView } from './components/UpscLabView';
 import { LiveStudioView } from './components/LiveStudioView';
 import { GuidesView } from './components/GuidesView';
 import { AdminStudioView } from './components/AdminStudioView';
+import { UpiCheckoutModal } from './components/UpiCheckoutModal';
+import { trackEvent } from './lib/tracker';
 import {
   ACCENT_PRESETS,
   COURSES,
@@ -23,12 +25,14 @@ import {
   BrandConfig,
   CourseItem,
   CurrentAffairItem,
+  LearnerSegment,
   LiveSession,
   MainsSubmission,
   OrderRecord,
   PackageTier,
   SupportInquiry,
   TenantRecord,
+  UpiSettings,
   VideoAsset,
   ViewId,
 } from './types';
@@ -48,6 +52,13 @@ export default function App() {
   const [inquiries, setInquiries] = useState<SupportInquiry[]>([]);
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [tenants, setTenants] = useState<TenantRecord[]>([]);
+  const [upiSettings, setUpiSettings] = useState<UpiSettings>({
+    upiId: 'a1upscacademy@upi',
+    payeeName: 'A1 Upsc Academy',
+    notePrefix: 'A1UPSC',
+    instructions: 'Scan using PhonePe, Google Pay, Paytm, or BHIM. Enter your 12-digit UTR number below so our ERP verifies your enrollment with 0% gateway fee.',
+  });
+  const [checkoutCourse, setCheckoutCourse] = useState<{ course: CourseItem; coupon?: string } | null>(null);
   const [apiOnline, setApiOnline] = useState(false);
 
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
@@ -95,6 +106,7 @@ export default function App() {
         if (data.inquiries) setInquiries(data.inquiries);
         if (data.orders) setOrders(data.orders);
         if (data.tenants) setTenants(data.tenants);
+        if (data.upiSettings) setUpiSettings(data.upiSettings);
       })
       .catch(() => {
         setApiOnline(false);
@@ -174,23 +186,41 @@ export default function App() {
   };
 
   const handleEnrollCourse = async (course: CourseItem, couponCode?: string) => {
-    try {
-      const { order } = await api.createOrder({
-        userEmail: currentUser?.email || 'student@a1upsc.in',
-        courseId: course.id,
-        courseTitle: course.title,
-        originalInr: course.price,
-        couponCode,
-      });
-      setOrders((prev) => [order, ...prev]);
-      showToast(
-        `Enrolled! Order ${order.id} · ₹${order.amountInr.toLocaleString('en-IN')}${
-          order.couponCode ? ` (${order.couponCode})` : ''
-        }`
-      );
-    } catch {
-      showToast(`Demo checkout queued for "${course.title}".`);
+    trackEvent('checkout_open', `UPI Checkout → ${course.title}`);
+    setCheckoutCourse({ course, coupon: couponCode });
+  };
+
+  const handleSubmitUpiOrder = async (payload: {
+    userName: string;
+    userEmail: string;
+    courseId: string;
+    courseTitle: string;
+    originalInr: number;
+    couponCode?: string;
+    utrNumber: string;
+    learnerSegment: LearnerSegment;
+    stateRegion: string;
+  }) => {
+    const { order } = await api.submitUpiOrder(payload);
+    setOrders((prev) => [order, ...prev]);
+    trackEvent('upi_submitted', payload.courseTitle, {
+      segment: payload.learnerSegment,
+      stateRegion: payload.stateRegion,
+    });
+    showToast(`UPI payment ${order.id} submitted! Check Admin → ERP & Sales to verify.`);
+  };
+
+  const handleVerifyOrder = async (id: string, status: 'Verified' | 'Rejected') => {
+    setOrders((prev) => prev.map((o) => (o.id === id ? { ...o, status } : o)));
+    if (apiOnline) {
+      await api.verifyOrder(id, status);
     }
+    showToast(`Order marked ${status}.`);
+  };
+
+  const handleSaveUpiSettings = async (settings: UpiSettings) => {
+    const { upiSettings: saved } = await api.updateUpiSettings(settings);
+    setUpiSettings(saved);
   };
 
   const handleSubmitInquiry = async (payload: {
@@ -251,6 +281,10 @@ export default function App() {
   };
 
   const handleToggleSaveAffair = (id: string) => {
+    const item = affairs.find((a) => a.id === id);
+    if (item) {
+      trackEvent('article_read', item.title);
+    }
     setAffairs((prev) => prev.map((a) => (a.id === id ? { ...a, saved: !a.saved } : a)));
     if (apiOnline) {
       api.toggleAffairBookmark(id).catch(() => {});
@@ -419,6 +453,7 @@ export default function App() {
 
   const handleSelectView = (view: ViewId) => {
     setActiveView(view);
+    trackEvent('page_view', view === 'storefront' ? 'Home Storefront' : view);
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
@@ -500,6 +535,9 @@ export default function App() {
             inquiries={inquiries}
             onUpdateInquiryStatus={handleUpdateInquiryStatus}
             orders={orders}
+            upiSettings={upiSettings}
+            onVerifyOrder={handleVerifyOrder}
+            onSaveUpiSettings={handleSaveUpiSettings}
             tenants={tenants}
             onAddTenant={handleAddTenant}
             onUpdateTenantStatus={handleUpdateTenantStatus}
@@ -523,14 +561,16 @@ export default function App() {
         </span>
       </footer>
 
-      {/* Clean Floating Talk to Us CTA (matching real SaaS pattern) */}
-      <button
-        onClick={() => handleJumpToSection('contact')}
-        className="hidden sm:inline-flex fixed bottom-5 right-5 z-40 items-center gap-2 rounded-full bg-[#22C55E] hover:bg-[#16A34A] text-white px-5 py-3 text-sm font-semibold shadow-lg transition-colors"
-      >
-        <MessageCircle className="w-4 h-4 fill-white/15" />
-        <span>Talk to Us</span>
-      </button>
+      {/* Clean Floating Talk to Us CTA (shown on public views, hidden inside Admin ERP) */}
+      {activeView !== 'admin' && (
+        <button
+          onClick={() => handleJumpToSection('contact')}
+          className="hidden sm:inline-flex fixed bottom-5 right-5 z-40 items-center gap-2 rounded-full bg-[#22C55E] hover:bg-[#16A34A] text-white px-5 py-3 text-sm font-semibold shadow-lg transition-colors"
+        >
+          <MessageCircle className="w-4 h-4 fill-white/15" />
+          <span>Talk to Us</span>
+        </button>
+      )}
 
       {/* Auth Modal */}
       {showAuthModal && (
@@ -709,6 +749,19 @@ export default function App() {
             </button>
           </div>
         </div>
+      )}
+
+      {checkoutCourse && (
+        <UpiCheckoutModal
+          course={checkoutCourse.course}
+          upiSettings={upiSettings}
+          defaultCoupon={checkoutCourse.coupon}
+          defaultEmail={currentUser?.email || ''}
+          defaultName={currentUser?.name || ''}
+          onClose={() => setCheckoutCourse(null)}
+          onSubmitUpi={handleSubmitUpiOrder}
+          onToast={showToast}
+        />
       )}
 
       {toast && (

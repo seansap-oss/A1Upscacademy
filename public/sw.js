@@ -1,4 +1,4 @@
-const CACHE_NAME = 'a1-upsc-v5.0';
+const CACHE_NAME = 'a1-upsc-v6.0';
 const APP_SHELL = ['/', '/manifest.webmanifest', '/icon.svg'];
 
 self.addEventListener('install', (event) => {

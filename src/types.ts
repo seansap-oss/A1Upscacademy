@@ -181,13 +181,55 @@ export interface SupportInquiry {
 export interface OrderRecord {
   id: string;
   userEmail: string;
+  userName?: string;
   courseId: string;
   courseTitle: string;
   originalInr: number;
   amountInr: number;
   couponCode: string;
-  status: string;
+  paymentMethod?: 'UPI QR' | 'Razorpay' | 'Stripe' | 'Demo';
+  utrNumber?: string;
+  learnerSegment?: LearnerSegment;
+  stateRegion?: string;
+  status: 'Awaiting Verification' | 'Verified' | 'Rejected' | 'Paid (Demo)' | string;
   createdAt: string;
+}
+
+export type LearnerSegment =
+  | 'School Student'
+  | 'College Student'
+  | 'Working Professional'
+  | 'Full-Time Aspirant'
+  | 'Unspecified';
+
+export interface UpiSettings {
+  upiId: string;
+  payeeName: string;
+  notePrefix: string;
+  instructions: string;
+}
+
+export interface AnalyticsSummary {
+  totalEvents: number;
+  uniqueSessions: number;
+  byEventType: Record<string, number>;
+  topTargets: { label: string; count: number; eventType: string }[];
+  byCountry: { label: string; count: number }[];
+  byState: { label: string; count: number }[];
+  bySegment: { label: string; count: number }[];
+  byDevice: { label: string; count: number }[];
+  byReferrer: { label: string; count: number }[];
+  aiInsights: string[];
+  recentEvents: {
+    id: string;
+    eventType: string;
+    label: string;
+    country: string;
+    stateRegion: string;
+    segment: string;
+    device: string;
+    createdAt: string;
+  }[];
 }
 
 export interface AiAnalysisResult {
