@@ -6,6 +6,7 @@ interface LiveStudioViewProps {
   sessions: LiveSession[];
   onAddSession: (session: LiveSession) => void;
   onToggleBookmark: (id: string) => void;
+  onCheckIn: (id: string, mode: 'offline' | 'online') => void;
   onToast: (msg: string) => void;
 }
 
@@ -13,6 +14,7 @@ export function LiveStudioView({
   sessions,
   onAddSession,
   onToggleBookmark,
+  onCheckIn,
   onToast,
 }: LiveStudioViewProps) {
   const [showModal, setShowModal] = useState(false);
@@ -157,6 +159,13 @@ export function LiveStudioView({
                   <Copy className="w-3.5 h-3.5" /> {s.meetingCode}
                 </button>
                 <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => onCheckIn(s.id, 'offline')}
+                    className="border border-line px-2.5 py-1.5 font-mono text-[10px] font-semibold uppercase text-ink hover:border-ink"
+                    title="Log offline classroom student"
+                  >
+                    +1 Room
+                  </button>
                   <button
                     onClick={() => onToggleBookmark(s.id)}
                     className={`border px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1 ${

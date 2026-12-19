@@ -1,6 +1,6 @@
 # A1 Upsc Academy — Modular Coaching & SaaS Platform
 
-**Current Build:** `Phase 3 · v3.0.0` (`2026-12-20 03:40 IST`)  
+**Current Build:** `Phase 4 · v4.0.0` (`2026-12-20 03:45 IST`)  
 **Repository:** https://github.com/seansap-oss/A1Upscacademy
 
 A sharp, editorial SaaS LMS built for the modern generation of **UPSC CSE**, **State PCS**, single teachers, and multi-branch hybrid coaching institutes — featuring **AI study tools**, **DRM watermarking**, **backend video hosting queue**, **Zoom live classes**, **Prelims CBT (+2 / -0.66)**, **Mains answer evaluation**, **daily current affairs**, and **installable PWA + Capacitor iOS/Android config**.
@@ -34,7 +34,12 @@ Copy `.env.example` to `.env` to activate:
 - **Bunny Stream / Cloudflare Stream Video Hosting & DRM**
 - **PostgreSQL / Supabase Multi-Tenant Schema** (`database/schema.sql`)
 
-## Security Features (Phase 3)
+## Deployment (Docker / Render / Cloud)
+- **Single-container Docker:** `docker build -t a1-upsc-academy . && docker run -p 3001:3001 a1-upsc-academy`
+- **Full stack with PostgreSQL 16:** `docker compose up --build` (auto-applies `database/schema.sql`)
+- **One-click Render blueprint:** `render.yaml`
+
+## Security Features (Phase 4)
 - `scrypt` per-user salted password hashing + HMAC-SHA256 session tokens
 - Origin-allowlisted CORS + `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` headers
 - Per-IP rate limiting on `/api/auth/login` and `/api/inquiries`

@@ -7,6 +7,7 @@ import {
   MainsSubmission,
   OrderRecord,
   SupportInquiry,
+  TenantRecord,
   VideoAsset,
 } from '../types';
 
@@ -19,6 +20,7 @@ export interface BootstrapPayload {
   videos: VideoAsset[];
   inquiries: SupportInquiry[];
   orders: OrderRecord[];
+  tenants: TenantRecord[];
 }
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
@@ -53,7 +55,39 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     }),
+  register: (name: string, email: string, password: string) =>
+    request<{ token: string; user: AuthUser }>('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ name, email, password }),
+    }),
   me: () => request<{ user: AuthUser }>('/auth/me'),
+  createMainsSubmission: (payload: {
+    studentName: string;
+    batch: string;
+    gsPaper: MainsSubmission['gsPaper'];
+    question: string;
+    excerpt: string;
+  }) =>
+    request<{ submission: MainsSubmission }>('/mains', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  createTenant: (payload: {
+    name: string;
+    slug: string;
+    mode: TenantRecord['mode'];
+    planId: TenantRecord['planId'];
+    domain: string;
+  }) =>
+    request<{ tenant: TenantRecord }>('/tenants', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateTenantStatus: (id: string, status: TenantRecord['status']) =>
+    request<{ tenant: TenantRecord }>(`/tenants/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    }),
   createSession: (payload: Partial<LiveSession>) =>
     request<{ session: LiveSession }>('/sessions', {
       method: 'POST',
@@ -115,6 +149,11 @@ export const api = {
     request<{ order: OrderRecord }>('/orders', {
       method: 'POST',
       body: JSON.stringify(payload),
+    }),
+  checkInSession: (id: string, mode: 'offline' | 'online') =>
+    request<{ session: LiveSession }>(`/sessions/${id}/attendance`, {
+      method: 'POST',
+      body: JSON.stringify({ mode }),
     }),
   analyzeAi: (text: string, gsPaper: string) =>
     request<{ result: AiAnalysisResult }>('/ai/analyze', {

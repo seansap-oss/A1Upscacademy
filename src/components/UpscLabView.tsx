@@ -8,6 +8,13 @@ interface UpscLabViewProps {
   questions: PrelimsQuestion[];
   submissions: MainsSubmission[];
   onUpdateSubmission: (updated: MainsSubmission) => void;
+  onCreateSubmission: (payload: {
+    studentName: string;
+    batch: string;
+    gsPaper: MainsSubmission['gsPaper'];
+    question: string;
+    excerpt: string;
+  }) => Promise<void>;
   currentAffairs: CurrentAffairItem[];
   onToggleSaveAffair: (id: string) => void;
   onToast: (msg: string) => void;
@@ -20,6 +27,7 @@ export function UpscLabView({
   questions,
   submissions,
   onUpdateSubmission,
+  onCreateSubmission,
   currentAffairs,
   onToggleSaveAffair,
   onToast,
@@ -47,6 +55,27 @@ export function UpscLabView({
   const [draftRubric, setDraftRubric] = useState(
     activeEval?.rubric ?? { structure: 3, content: 4, examples: 2 }
   );
+  const [showSubmitCopy, setShowSubmitCopy] = useState(false);
+  const [copyStudent, setCopyStudent] = useState('Aarav Sharma');
+  const [copyPaper, setCopyPaper] = useState<MainsSubmission['gsPaper']>('GS-II');
+  const [copyQuestion, setCopyQuestion] = useState('');
+  const [copyExcerpt, setCopyExcerpt] = useState('');
+
+  const handleStudentSubmitCopy = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!copyQuestion.trim() || !copyExcerpt.trim()) return;
+    await onCreateSubmission({
+      studentName: copyStudent.trim() || 'Student',
+      batch: 'GS Foundation 2027 · Hybrid',
+      gsPaper: copyPaper,
+      question: copyQuestion.trim(),
+      excerpt: copyExcerpt.trim(),
+    });
+    setCopyQuestion('');
+    setCopyExcerpt('');
+    setShowSubmitCopy(false);
+    onToast('Answer copy submitted to Mains Evaluation Queue.');
+  };
 
   // Current affairs filter
   const [gsFilter, setGsFilter] = useState<string>('All');
@@ -333,7 +362,65 @@ export function UpscLabView({
 
       {/* MAINS EVALUATION DESK */}
       {tab === 'mains' && activeEval && (
-        <div className="grid lg:grid-cols-12 border border-ink">
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs font-mono text-muted">
+              Students upload copies below; faculty & evaluators grade them in the same queue.
+            </p>
+            <button
+              onClick={() => setShowSubmitCopy((v) => !v)}
+              className="border border-ink bg-white hover:bg-brand hover:text-white hover:border-brand px-4 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider transition-colors"
+            >
+              {showSubmitCopy ? 'Close Copy Form' : '+ Submit Student Copy'}
+            </button>
+          </div>
+
+          {showSubmitCopy && (
+            <form onSubmit={handleStudentSubmitCopy} className="border-2 border-ink bg-paper p-5 space-y-3">
+              <div className="grid sm:grid-cols-3 gap-3">
+                <input
+                  value={copyStudent}
+                  onChange={(e) => setCopyStudent(e.target.value)}
+                  placeholder="Student Name"
+                  className="border border-ink bg-white px-3 py-2 text-sm"
+                />
+                <select
+                  value={copyPaper}
+                  onChange={(e) => setCopyPaper(e.target.value as MainsSubmission['gsPaper'])}
+                  className="border border-ink bg-white px-3 py-2 text-sm"
+                >
+                  <option>GS-I</option>
+                  <option>GS-II</option>
+                  <option>GS-III</option>
+                  <option>GS-IV</option>
+                  <option>Essay</option>
+                </select>
+                <button
+                  type="submit"
+                  className="bg-brand hover:bg-brand-dark text-white px-4 py-2 text-xs font-bold uppercase tracking-wider"
+                >
+                  Send to Evaluator Queue
+                </button>
+              </div>
+              <input
+                required
+                value={copyQuestion}
+                onChange={(e) => setCopyQuestion(e.target.value)}
+                placeholder="Paste question prompt (e.g., Evaluate the role of the GST Council...)"
+                className="w-full border border-ink bg-white px-3 py-2 text-sm"
+              />
+              <textarea
+                required
+                rows={3}
+                value={copyExcerpt}
+                onChange={(e) => setCopyExcerpt(e.target.value)}
+                placeholder="Type answer text or paste OCR excerpt of handwritten sheet..."
+                className="w-full border border-ink bg-white px-3 py-2 text-sm"
+              />
+            </form>
+          )}
+
+          <div className="grid lg:grid-cols-12 border border-ink">
           <div className="lg:col-span-4 border-b lg:border-b-0 lg:border-r border-ink divide-y divide-line bg-white">
             <div className="px-5 py-3 bg-paper font-mono text-[11px] font-semibold uppercase tracking-wider text-muted">
               Evaluation Queue ({submissions.length})
@@ -397,7 +484,8 @@ export function UpscLabView({
                 <span>{activeEval.wordCount} words</span>
               </div>
               <p className="text-sm text-ink/85 italic leading-relaxed">
-                “Cooperative federalism under Article 1 and the GST Council requires fiscal autonomy aligned with macroeconomic discipline. The FRBM 3% deficit anchor safeguards intergenerational equity, while the 16th Finance Commission can incentivize prudent borrowing via capital grants rather than rigid penalties.”
+                {activeEval.excerpt ||
+                  '“Cooperative federalism under Article 1 and the GST Council requires fiscal autonomy aligned with macroeconomic discipline. The FRBM 3% deficit anchor safeguards intergenerational equity, while the 16th Finance Commission can incentivize prudent borrowing via capital grants rather than rigid penalties.”'}
               </p>
             </div>
 
@@ -454,6 +542,7 @@ export function UpscLabView({
                 Publish Grade
               </button>
             </div>
+          </div>
           </div>
         </div>
       )}

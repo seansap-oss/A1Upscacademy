@@ -13,8 +13,11 @@ const DATA_DIR = path.join(__dirname, 'data');
 const DB_PATH = path.join(DATA_DIR, 'db.json');
 
 const PORT = Number(process.env.PORT || 3001);
-const APP_PHASE = 'Phase 3';
-const APP_VERSION = 'v3.0.0';
+const APP_PHASE = 'Phase 4';
+const APP_VERSION = 'v4.0.0';
+const DIST_DIR = path.resolve(__dirname, '..', 'dist');
+const IS_PROD = process.env.NODE_ENV === 'production';
+const REQUIRE_AUTH = process.env.REQUIRE_AUTH === 'true';
 const SECRET = process.env.JWT_SECRET || crypto.createHash('sha256').update('a1-upsc-local-dev-secret').digest('hex');
 
 const ALLOWED_ORIGINS = new Set(
@@ -124,6 +127,11 @@ function seedDatabase() {
     orders: [
       { id: 'ORD-A1-9041', userEmail: 'student@a1upsc.in', courseId: 'prelims-power-test', courseTitle: 'Prelims CBT Test Series (36 Tests)', amountInr: 4799, originalInr: 5999, couponCode: 'A1EARLY20', status: 'Paid (Demo)', createdAt: '2026-12-19 18:12 IST' },
     ],
+    tenants: [
+      { id: 'ten-a1', name: 'A1 Upsc Academy', slug: 'a1-upsc', mode: 'Hybrid Institute', planId: 'upsc-pro', status: 'Active', domain: 'a1upscacademy.in', studentsCount: 18940, createdAt: '2026-10-12' },
+      { id: 'ten-kautilya', name: 'Kautilya Polity Solo', slug: 'kautilya-polity', mode: 'Solo Teacher', planId: 'starter', status: 'Active', domain: 'kautilyapolity.in', studentsCount: 640, createdAt: '2026-11-28' },
+      { id: 'ten-patna', name: 'Nalanda PCS Center', slug: 'nalanda-pcs', mode: 'Hybrid Institute', planId: 'enterprise', status: 'Trial', domain: 'nalandapcs.in', studentsCount: 2150, createdAt: '2026-12-15' },
+    ],
     sessions: [
       { id: 'live-1', title: 'Budget & Economic Survey 2026 — Prelims Decoding', instructor: 'Prof. Arvind Menon', provider: 'Zoom Webinar', category: 'GS-III Economy', dateLabel: 'Today', timeLabel: '6:30 PM IST', duration: '90 min', status: 'live', registered: 1420, capacity: 2000, meetingCode: '842 9104 2219' },
       { id: 'live-2', title: 'Answer Writing Clinic: Cooperative Federalism & Governor Role', instructor: 'Dr. Kavita Rao', provider: 'Zoom Meeting', category: 'GS-II Polity', dateLabel: 'Tomorrow', timeLabel: '11:00 AM IST', duration: '75 min', status: 'upcoming', registered: 615, capacity: 1000, meetingCode: '910 3384 5521' },
@@ -154,6 +162,9 @@ function loadDb() {
     const parsed = JSON.parse(fs.readFileSync(DB_PATH, 'utf8'));
     if (parsed.brand && typeof parsed.brand.announcement === 'string' && parsed.brand.announcement.includes('Phase 2 Live')) {
       parsed.brand.announcement = '2026–27 Admissions & SaaS Onboarding open. Call, email, or text tech support for a custom package at agreed pricing.';
+    }
+    if (!Array.isArray(parsed.tenants)) {
+      parsed.tenants = seedDatabase().tenants;
     }
     return parsed;
   } catch {
@@ -206,6 +217,52 @@ async function readJsonBody(req) {
   return JSON.parse(raw);
 }
 
+function getAuthClaims(req) {
+  const auth = req.headers.authorization || '';
+  const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
+  return verifyToken(token);
+}
+
+function requireRole(req, allowedRoles) {
+  if (!REQUIRE_AUTH) return { ok: true, claims: getAuthClaims(req) };
+  const claims = getAuthClaims(req);
+  if (!claims) return { ok: false, status: 401, error: 'Authentication required.' };
+  if (allowedRoles && !allowedRoles.includes(claims.role)) {
+    return { ok: false, status: 403, error: 'Insufficient role permissions.' };
+  }
+  return { ok: true, claims };
+}
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+};
+
+function tryServeStatic(res, pathname) {
+  if (!IS_PROD || !fs.existsSync(DIST_DIR)) return false;
+  const safePath = pathname === '/' ? '/index.html' : pathname;
+  const resolved = path.resolve(DIST_DIR, `.${safePath}`);
+  if (!resolved.startsWith(DIST_DIR)) return false;
+  const target = fs.existsSync(resolved) && fs.statSync(resolved).isFile()
+    ? resolved
+    : path.join(DIST_DIR, 'index.html');
+  if (!fs.existsSync(target)) return false;
+  const ext = path.extname(target);
+  res.writeHead(200, {
+    'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+  });
+  fs.createReadStream(target).pipe(res);
+  return true;
+}
+
 const server = http.createServer(async (req, res) => {
   if (req.method === 'OPTIONS') {
     return sendJson(req, res, 204, {});
@@ -225,6 +282,7 @@ const server = http.createServer(async (req, res) => {
         phase: APP_PHASE,
         version: APP_VERSION,
         academyName: db.brand.academyName,
+        authEnforced: REQUIRE_AUTH,
         security: {
           corsAllowlist: true,
           securityHeaders: true,
@@ -237,6 +295,7 @@ const server = http.createServer(async (req, res) => {
           inquiries: db.inquiries.length,
           orders: db.orders.length,
           mainsSubmissions: db.mainsSubmissions.length,
+          tenants: db.tenants.length,
         },
       });
     }
@@ -311,15 +370,49 @@ const server = http.createServer(async (req, res) => {
         videos: db.videos,
         inquiries: db.inquiries,
         orders: db.orders,
+        tenants: db.tenants,
       });
     }
 
-    // Update brand
+    // Update brand (Super Admin guarded when REQUIRE_AUTH=true)
     if (req.method === 'PUT' && pathname === '/api/brand') {
+      const guard = requireRole(req, ['Super Admin']);
+      if (!guard.ok) return sendJson(req, res, guard.status, { error: guard.error });
       const body = await readJsonBody(req);
       db.brand = { ...db.brand, ...body };
       saveDb(db);
       return sendJson(req, res, 200, { ok: true, brand: db.brand });
+    }
+
+    // Auth self-registration (always assigns Student role to prevent privilege escalation)
+    if (req.method === 'POST' && pathname === '/api/auth/register') {
+      if (isRateLimited(clientIp, 'register', 10)) {
+        return sendJson(req, res, 429, { error: 'Too many signup attempts. Please wait a minute.' });
+      }
+      const { name, email, password } = await readJsonBody(req);
+      const cleanName = String(name || '').trim().slice(0, 80);
+      const cleanEmail = String(email || '').trim().toLowerCase();
+      const rawPass = String(password || '');
+      if (!cleanName || !cleanEmail.includes('@') || rawPass.length < 6) {
+        return sendJson(req, res, 400, { error: 'Enter name, valid email, and password (min 6 characters).' });
+      }
+      if (db.users.some((u) => u.email.toLowerCase() === cleanEmail)) {
+        return sendJson(req, res, 409, { error: 'An account with this email already exists.' });
+      }
+      const newUser = {
+        id: `u-${Date.now()}`,
+        name: cleanName,
+        email: cleanEmail,
+        role: 'Student',
+        passwordHash: hashPassword(rawPass),
+      };
+      db.users.push(newUser);
+      saveDb(db);
+      const token = signToken({ sub: newUser.id, role: newUser.role, email: newUser.email });
+      return sendJson(req, res, 201, {
+        token,
+        user: { id: newUser.id, name: newUser.name, email: newUser.email, role: newUser.role },
+      });
     }
 
     // Auth login (rate limited: 15 attempts/min/IP)
@@ -410,6 +503,90 @@ const server = http.createServer(async (req, res) => {
       });
       if (!valid) return sendJson(req, res, 400, { error: 'Invalid Razorpay signature.' });
       return sendJson(req, res, 200, { verified: true });
+    }
+
+    // Hybrid classroom + online check-in
+    if (req.method === 'POST' && pathname.match(/^\/api\/sessions\/[^/]+\/attendance$/)) {
+      const id = pathname.split('/')[3];
+      const target = db.sessions.find((s) => s.id === id);
+      if (!target) return sendJson(req, res, 404, { error: 'Session not found' });
+      const body = await readJsonBody(req);
+      target.registered = Math.min(target.capacity, Number(target.registered || 0) + 1);
+      saveDb(db);
+      return sendJson(req, res, 200, { session: target, mode: body.mode || 'online' });
+    }
+
+    // Student submits new Mains copy
+    if (req.method === 'POST' && pathname === '/api/mains') {
+      const body = await readJsonBody(req);
+      const excerpt = String(body.excerpt || '').trim();
+      const question = String(body.question || '').trim();
+      if (!question || !excerpt) {
+        return sendJson(req, res, 400, { error: 'Question and answer text are required.' });
+      }
+      const words = excerpt.split(/\s+/).filter(Boolean).length;
+      const submission = {
+        id: `eval-${Date.now()}`,
+        studentName: String(body.studentName || 'Aarav Sharma').trim().slice(0, 80),
+        batch: String(body.batch || 'GS Foundation 2027 · Hybrid'),
+        gsPaper: String(body.gsPaper || 'GS-II'),
+        question,
+        excerpt,
+        submittedAt: 'Just now',
+        wordCount: words,
+        status: 'Pending',
+        maxScore: 15,
+        evaluator: 'Assigned Faculty',
+        feedback: '',
+        rubric: { structure: 3.0, content: 3.5, examples: 2.0 },
+      };
+      db.mainsSubmissions.unshift(submission);
+      saveDb(db);
+      return sendJson(req, res, 201, { submission });
+    }
+
+    // Multi-tenant academy provisioning
+    if (req.method === 'GET' && pathname === '/api/tenants') {
+      return sendJson(req, res, 200, { tenants: db.tenants });
+    }
+
+    if (req.method === 'POST' && pathname === '/api/tenants') {
+      const guard = requireRole(req, ['Super Admin']);
+      if (!guard.ok) return sendJson(req, res, guard.status, { error: guard.error });
+      const body = await readJsonBody(req);
+      const name = String(body.name || '').trim();
+      if (!name) return sendJson(req, res, 400, { error: 'Academy name is required.' });
+      const slug =
+        String(body.slug || name)
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-|-$/g, '') || `academy-${Date.now()}`;
+      const tenant = {
+        id: `ten-${Date.now()}`,
+        name,
+        slug,
+        mode: body.mode || 'Hybrid Institute',
+        planId: body.planId || 'upsc-pro',
+        status: 'Trial',
+        domain: String(body.domain || `${slug}.a1upscacademy.in`),
+        studentsCount: 0,
+        createdAt: new Date().toISOString().slice(0, 10),
+      };
+      db.tenants.unshift(tenant);
+      saveDb(db);
+      return sendJson(req, res, 201, { tenant });
+    }
+
+    if (req.method === 'PATCH' && pathname.startsWith('/api/tenants/')) {
+      const guard = requireRole(req, ['Super Admin']);
+      if (!guard.ok) return sendJson(req, res, guard.status, { error: guard.error });
+      const id = pathname.split('/').pop();
+      const target = db.tenants.find((t) => t.id === id);
+      if (!target) return sendJson(req, res, 404, { error: 'Academy not found' });
+      const body = await readJsonBody(req);
+      if (body.status) target.status = String(body.status);
+      saveDb(db);
+      return sendJson(req, res, 200, { tenant: target });
     }
 
     // Mains evaluation
@@ -536,6 +713,11 @@ const server = http.createServer(async (req, res) => {
       const body = await readJsonBody(req);
       const result = await analyzeStudyText(body.text, body.gsPaper || 'GS-II');
       return sendJson(req, res, 200, { result });
+    }
+
+    // Serve built SPA in production Docker/Render mode
+    if (!pathname.startsWith('/api/') && tryServeStatic(res, pathname)) {
+      return;
     }
 
     return sendJson(req, res, 404, { error: `Unknown endpoint: ${pathname}` });

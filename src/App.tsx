@@ -27,6 +27,7 @@ import {
   OrderRecord,
   PackageTier,
   SupportInquiry,
+  TenantRecord,
   VideoAsset,
   ViewId,
 } from './types';
@@ -45,10 +46,13 @@ export default function App() {
   const [videos, setVideos] = useState<VideoAsset[]>([]);
   const [inquiries, setInquiries] = useState<SupportInquiry[]>([]);
   const [orders, setOrders] = useState<OrderRecord[]>([]);
+  const [tenants, setTenants] = useState<TenantRecord[]>([]);
   const [apiOnline, setApiOnline] = useState(false);
 
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [showAuthModal, setShowAuthModal] = useState(false);
+  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  const [registerName, setRegisterName] = useState('');
   const [loginEmail, setLoginEmail] = useState('admin@a1upsc.in');
   const [loginPassword, setLoginPassword] = useState('admin123');
   const [loginError, setLoginError] = useState('');
@@ -89,6 +93,7 @@ export default function App() {
         if (data.videos) setVideos(data.videos);
         if (data.inquiries) setInquiries(data.inquiries);
         if (data.orders) setOrders(data.orders);
+        if (data.tenants) setTenants(data.tenants);
       })
       .catch(() => {
         setApiOnline(false);
@@ -292,17 +297,94 @@ export default function App() {
     showToast(`Marked lead as ${status}.`);
   };
 
+  const handleCreateSubmission = async (payload: {
+    studentName: string;
+    batch: string;
+    gsPaper: MainsSubmission['gsPaper'];
+    question: string;
+    excerpt: string;
+  }) => {
+    if (apiOnline) {
+      const { submission } = await api.createMainsSubmission(payload);
+      setSubmissions((prev) => [submission, ...prev]);
+    } else {
+      setSubmissions((prev) => [
+        {
+          id: `eval-${Date.now()}`,
+          ...payload,
+          submittedAt: 'Just now',
+          wordCount: payload.excerpt.split(/\s+/).filter(Boolean).length,
+          status: 'Pending',
+          maxScore: 15,
+          evaluator: 'Assigned Faculty',
+          feedback: '',
+          rubric: { structure: 3, content: 3.5, examples: 2 },
+        },
+        ...prev,
+      ]);
+    }
+  };
+
+  const handleHybridCheckIn = (id: string, mode: 'offline' | 'online') => {
+    setSessions((prev) =>
+      prev.map((s) => (s.id === id ? { ...s, registered: Math.min(s.capacity, s.registered + 1) } : s))
+    );
+    if (apiOnline) {
+      api.checkInSession(id, mode).catch(() => {});
+    }
+    showToast(`Logged +1 ${mode} classroom attendance.`);
+  };
+
+  const handleAddTenant = async (payload: {
+    name: string;
+    slug: string;
+    mode: TenantRecord['mode'];
+    planId: TenantRecord['planId'];
+    domain: string;
+  }) => {
+    if (apiOnline) {
+      const { tenant } = await api.createTenant(payload);
+      setTenants((prev) => [tenant, ...prev]);
+    } else {
+      setTenants((prev) => [
+        {
+          id: `ten-${Date.now()}`,
+          ...payload,
+          status: 'Trial',
+          studentsCount: 0,
+          createdAt: new Date().toISOString().slice(0, 10),
+        },
+        ...prev,
+      ]);
+    }
+  };
+
+  const handleUpdateTenantStatus = async (id: string, status: TenantRecord['status']) => {
+    setTenants((prev) => prev.map((t) => (t.id === id ? { ...t, status } : t)));
+    if (apiOnline) {
+      await api.updateTenantStatus(id, status);
+    }
+    showToast(`Updated academy status to ${status}.`);
+  };
+
   const handleLogin = async (e: FormEvent) => {
     e.preventDefault();
     setLoginError('');
     try {
-      const { token, user } = await api.login(loginEmail, loginPassword);
+      const { token, user } =
+        authMode === 'register'
+          ? await api.register(registerName, loginEmail, loginPassword)
+          : await api.login(loginEmail, loginPassword);
       window.localStorage.setItem('a1_auth_token', token);
       setCurrentUser(user);
       setShowAuthModal(false);
-      showToast(`Signed in as ${user.name} (${user.role})`);
+      showToast(
+        authMode === 'register'
+          ? `Account created! Welcome, ${user.name}`
+          : `Signed in as ${user.name} (${user.role})`
+      );
     } catch (err) {
-      setLoginError(err instanceof Error ? err.message : 'Login failed.');
+      setLoginError(err instanceof Error ? err.message : 'Authentication failed.');
     }
   };
 
@@ -365,6 +447,7 @@ export default function App() {
             questions={PRELIMS_QUESTIONS}
             submissions={submissions}
             onUpdateSubmission={handleUpdateSubmission}
+            onCreateSubmission={handleCreateSubmission}
             currentAffairs={affairs}
             onToggleSaveAffair={handleToggleSaveAffair}
             onToast={showToast}
@@ -376,6 +459,7 @@ export default function App() {
             sessions={sessions}
             onAddSession={handleAddSession}
             onToggleBookmark={handleToggleSessionBookmark}
+            onCheckIn={handleHybridCheckIn}
             onToast={showToast}
           />
         )}
@@ -390,6 +474,9 @@ export default function App() {
             inquiries={inquiries}
             onUpdateInquiryStatus={handleUpdateInquiryStatus}
             orders={orders}
+            tenants={tenants}
+            onAddTenant={handleAddTenant}
+            onUpdateTenantStatus={handleUpdateTenantStatus}
             apiOnline={apiOnline}
             onToast={showToast}
           />
@@ -439,29 +526,60 @@ export default function App() {
               </div>
             ) : (
               <form onSubmit={handleLogin} className="space-y-4">
-                <div className="grid grid-cols-2 gap-2">
-                  {[
-                    { label: 'Super Admin', email: 'admin@a1upsc.in', pass: 'admin123' },
-                    { label: 'Faculty', email: 'faculty@a1upsc.in', pass: 'faculty123' },
-                    { label: 'Evaluator', email: 'evaluator@a1upsc.in', pass: 'eval123' },
-                    { label: 'Student', email: 'student@a1upsc.in', pass: 'student123' },
-                  ].map((acct) => (
-                    <button
-                      type="button"
-                      key={acct.label}
-                      onClick={() => {
-                        setLoginEmail(acct.email);
-                        setLoginPassword(acct.pass);
-                      }}
-                      className="border border-line bg-paper hover:border-ink px-2.5 py-1.5 text-left font-mono text-[10px]"
-                    >
-                      <div className="font-semibold text-ink">{acct.label}</div>
-                      <div className="text-muted truncate">{acct.email}</div>
-                    </button>
-                  ))}
+                <div className="grid grid-cols-2 border border-ink divide-x divide-ink">
+                  <button
+                    type="button"
+                    onClick={() => { setAuthMode('login'); setLoginError(''); }}
+                    className={`py-2 text-xs font-semibold uppercase ${authMode === 'login' ? 'bg-ink text-white' : 'bg-white text-ink'}`}
+                  >
+                    Sign In
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setAuthMode('register'); setLoginEmail(''); setLoginPassword(''); setLoginError(''); }}
+                    className={`py-2 text-xs font-semibold uppercase ${authMode === 'register' ? 'bg-ink text-white' : 'bg-white text-ink'}`}
+                  >
+                    Create Student Account
+                  </button>
                 </div>
 
+                {authMode === 'login' && (
+                  <div className="grid grid-cols-2 gap-2">
+                    {[
+                      { label: 'Super Admin', email: 'admin@a1upsc.in', pass: 'admin123' },
+                      { label: 'Faculty', email: 'faculty@a1upsc.in', pass: 'faculty123' },
+                      { label: 'Evaluator', email: 'evaluator@a1upsc.in', pass: 'eval123' },
+                      { label: 'Student', email: 'student@a1upsc.in', pass: 'student123' },
+                    ].map((acct) => (
+                      <button
+                        type="button"
+                        key={acct.label}
+                        onClick={() => {
+                          setLoginEmail(acct.email);
+                          setLoginPassword(acct.pass);
+                        }}
+                        className="border border-line bg-paper hover:border-ink px-2.5 py-1.5 text-left font-mono text-[10px]"
+                      >
+                        <div className="font-semibold text-ink">{acct.label}</div>
+                        <div className="text-muted truncate">{acct.email}</div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
                 <div className="space-y-3">
+                  {authMode === 'register' && (
+                    <div>
+                      <label className="font-mono text-[10px] uppercase text-muted font-semibold">Full Name</label>
+                      <input
+                        required
+                        value={registerName}
+                        onChange={(e) => setRegisterName(e.target.value)}
+                        placeholder="e.g. Neha Patel"
+                        className="mt-1 w-full border border-ink px-3 py-2 text-sm"
+                      />
+                    </div>
+                  )}
                   <div>
                     <label className="font-mono text-[10px] uppercase text-muted font-semibold">Email</label>
                     <input
@@ -476,6 +594,7 @@ export default function App() {
                     <label className="font-mono text-[10px] uppercase text-muted font-semibold">Password</label>
                     <input
                       required
+                      minLength={authMode === 'register' ? 6 : undefined}
                       type="password"
                       value={loginPassword}
                       onChange={(e) => setLoginPassword(e.target.value)}
@@ -494,7 +613,7 @@ export default function App() {
                   type="submit"
                   className="w-full bg-brand hover:bg-brand-dark text-white py-2.5 text-xs font-bold uppercase tracking-wider"
                 >
-                  Sign In
+                  {authMode === 'register' ? 'Create Account' : 'Sign In'}
                 </button>
               </form>
             )}

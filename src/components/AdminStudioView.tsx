@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { Check, RotateCcw, ExternalLink } from 'lucide-react';
 import { ACCENT_PRESETS, COMPETITOR_ROWS, DEFAULT_BRAND_CONFIG, TEAM_ROLES } from '../data/seedData';
-import { BrandConfig, ModuleFlags, OrderRecord, SupportInquiry, VideoAsset } from '../types';
+import { BrandConfig, ModuleFlags, OrderRecord, SupportInquiry, TenantRecord, VideoAsset } from '../types';
 import { api } from '../lib/api';
 import { APP_BUILD_LABEL, APP_BUILD_TIME, GITHUB_REPO_URL } from '../version';
 
@@ -14,6 +14,9 @@ interface AdminStudioViewProps {
   inquiries: SupportInquiry[];
   onUpdateInquiryStatus: (id: string, status: SupportInquiry['status']) => Promise<void>;
   orders: OrderRecord[];
+  tenants: TenantRecord[];
+  onAddTenant: (payload: { name: string; slug: string; mode: TenantRecord['mode']; planId: TenantRecord['planId']; domain: string }) => Promise<void>;
+  onUpdateTenantStatus: (id: string, status: TenantRecord['status']) => Promise<void>;
   apiOnline: boolean;
   onToast: (msg: string) => void;
 }
@@ -29,7 +32,7 @@ const MODULE_META: { key: keyof ModuleFlags; label: string; desc: string; source
   { key: 'pwaInstallPrompt', label: 'Mobile PWA Install Link', desc: 'Displays Safari Add-to-Home-Screen prompt in top notice rail.', source: 'Web App' },
 ];
 
-type AdminTab = 'brand' | 'modules' | 'videos' | 'leads' | 'orders' | 'integrations' | 'teams' | 'market';
+type AdminTab = 'brand' | 'modules' | 'academies' | 'videos' | 'leads' | 'orders' | 'integrations' | 'teams' | 'market';
 
 export function AdminStudioView({
   brand,
@@ -40,6 +43,9 @@ export function AdminStudioView({
   inquiries,
   onUpdateInquiryStatus,
   orders,
+  tenants,
+  onAddTenant,
+  onUpdateTenantStatus,
   apiOnline,
   onToast,
 }: AdminStudioViewProps) {
@@ -47,9 +53,31 @@ export function AdminStudioView({
   const [videoTitle, setVideoTitle] = useState('');
   const [videoCourse, setVideoCourse] = useState('Integrated GS Foundation 2027');
   const [videoRes, setVideoRes] = useState('1080p HLS');
+  const [tenantName, setTenantName] = useState('');
+  const [tenantMode, setTenantMode] = useState<TenantRecord['mode']>('Hybrid Institute');
+  const [tenantPlan, setTenantPlan] = useState<TenantRecord['planId']>('upsc-pro');
   const [integrations, setIntegrations] = useState<
     { id: string; name: string; configured: boolean; mode: string; envKeys: string[]; note: string }[]
   >([]);
+
+  const handleTenantSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!tenantName.trim()) return;
+    const slug = tenantName
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '');
+    await onAddTenant({
+      name: tenantName.trim(),
+      slug,
+      mode: tenantMode,
+      planId: tenantPlan,
+      domain: `${slug || 'academy'}.a1upscacademy.in`,
+    });
+    setTenantName('');
+    onToast(`Provisioned new academy tenant: ${tenantName.trim()}`);
+  };
 
   useEffect(() => {
     if (tab === 'integrations') {
@@ -119,6 +147,7 @@ export function AdminStudioView({
           {([
             { id: 'brand', label: 'Brand' },
             { id: 'modules', label: 'Modules' },
+            { id: 'academies', label: `Academies (${tenants.length})` },
             { id: 'videos', label: `Videos (${videos.length})` },
             { id: 'leads', label: `Leads (${inquiries.length})` },
             { id: 'orders', label: `Orders (${orders.length})` },
@@ -323,6 +352,108 @@ export function AdminStudioView({
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* MULTI-TENANT ACADEMIES CONSOLE */}
+      {tab === 'academies' && (
+        <div className="space-y-6">
+          <form onSubmit={handleTenantSubmit} className="border border-ink bg-paper p-5 grid md:grid-cols-12 gap-3 items-end">
+            <div className="md:col-span-5">
+              <label className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted">
+                New Institute / Solo Teacher Name
+              </label>
+              <input
+                required
+                value={tenantName}
+                onChange={(e) => setTenantName(e.target.value)}
+                placeholder="e.g. Chanakya State PCS Academy"
+                className="mt-1 w-full border border-ink bg-white px-3 py-2 text-sm"
+              />
+            </div>
+            <div className="md:col-span-3">
+              <label className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted">
+                Operating Mode
+              </label>
+              <select
+                value={tenantMode}
+                onChange={(e) => setTenantMode(e.target.value as TenantRecord['mode'])}
+                className="mt-1 w-full border border-ink bg-white px-3 py-2 text-sm"
+              >
+                <option>Solo Teacher</option>
+                <option>Online Academy</option>
+                <option>Hybrid Institute</option>
+              </select>
+            </div>
+            <div className="md:col-span-2">
+              <label className="font-mono text-[10px] font-semibold uppercase tracking-wider text-muted">
+                Plan Tier
+              </label>
+              <select
+                value={tenantPlan}
+                onChange={(e) => setTenantPlan(e.target.value as TenantRecord['planId'])}
+                className="mt-1 w-full border border-ink bg-white px-3 py-2 text-sm"
+              >
+                <option value="starter">Starter</option>
+                <option value="growth">Growth</option>
+                <option value="upsc-pro">UPSC Pro</option>
+                <option value="enterprise">Enterprise</option>
+              </select>
+            </div>
+            <button
+              type="submit"
+              className="md:col-span-2 bg-brand hover:bg-brand-dark text-white py-2.5 text-xs font-bold uppercase tracking-wider"
+            >
+              Add Academy
+            </button>
+          </form>
+
+          <div className="border border-ink bg-white overflow-x-auto">
+            <table className="w-full text-left border-collapse min-w-[720px]">
+              <thead>
+                <tr className="border-b border-ink font-mono text-[10px] uppercase tracking-wider text-muted bg-paper">
+                  <th className="py-3 px-4">Academy</th>
+                  <th className="py-3 px-4">Mode & Tier</th>
+                  <th className="py-3 px-4">Domain</th>
+                  <th className="py-3 px-4">Students</th>
+                  <th className="py-3 px-4 text-right">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line text-sm">
+                {tenants.map((t) => (
+                  <tr key={t.id}>
+                    <td className="py-3.5 px-4">
+                      <div className="font-semibold text-ink">{t.name}</div>
+                      <div className="font-mono text-[10px] text-muted">{t.slug} · {t.createdAt}</div>
+                    </td>
+                    <td className="py-3.5 px-4 text-xs">
+                      <div className="font-semibold text-ink">{t.mode}</div>
+                      <div className="font-mono text-[10px] uppercase text-brand">{t.planId}</div>
+                    </td>
+                    <td className="py-3.5 px-4 font-mono text-xs text-muted">{t.domain}</td>
+                    <td className="py-3.5 px-4 font-mono text-xs font-semibold text-ink">
+                      {t.studentsCount.toLocaleString('en-IN')}
+                    </td>
+                    <td className="py-3.5 px-4 text-right space-x-1">
+                      {(['Active', 'Trial', 'Suspended'] as const).map((st) => (
+                        <button
+                          key={st}
+                          onClick={() => onUpdateTenantStatus(t.id, st)}
+                          className={`px-2 py-1 font-mono text-[10px] border ${
+                            t.status === st
+                              ? 'bg-ink text-white border-ink'
+                              : 'border-line text-muted hover:text-ink'
+                          }`}
+                        >
+                          {st}
+                        </button>
+                      ))}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 

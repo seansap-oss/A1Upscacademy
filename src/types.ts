@@ -108,6 +108,7 @@ export interface MainsSubmission {
   maxScore: number;
   evaluator: string;
   feedback: string;
+  excerpt?: string;
   rubric: {
     structure: number;
     content: number;
@@ -202,4 +203,16 @@ export interface AiAnalysisResult {
     options: string[];
     answerIndex: number;
   }[];
+}
+
+export interface TenantRecord {
+  id: string;
+  name: string;
+  slug: string;
+  mode: 'Solo Teacher' | 'Online Academy' | 'Hybrid Institute';
+  planId: 'starter' | 'growth' | 'upsc-pro' | 'enterprise';
+  status: 'Active' | 'Trial' | 'Suspended';
+  domain: string;
+  studentsCount: number;
+  createdAt: string;
 }

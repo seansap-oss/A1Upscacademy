@@ -1,0 +1,29 @@
+services:
+  app:
+    build: .
+    ports:
+      - "3001:3001"
+    environment:
+      NODE_ENV: production
+      PORT: 3001
+      REQUIRE_AUTH: "true"
+      JWT_SECRET: ${JWT_SECRET:-replace-with-strong-secret-in-production}
+      DATABASE_URL: postgresql://a1upsc:a1upsc_pass@postgres:5432/a1_upsc_academy
+      ALLOWED_ORIGIN: ${ALLOWED_ORIGIN:-http://localhost:3001}
+    depends_on:
+      - postgres
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: a1upsc
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-a1upsc_pass}
+      POSTGRES_DB: a1_upsc_academy
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    ports:
+      - "5432:5432"
+
+volumes:
+  pgdata:
