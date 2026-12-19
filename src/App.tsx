@@ -1,10 +1,11 @@
 import { FormEvent, useEffect, useState } from 'react';
-import { Smartphone, Share, PlusSquare, X, Check, LogOut } from 'lucide-react';
+import { Smartphone, Share, PlusSquare, X, Check, LogOut, MessageCircle } from 'lucide-react';
 import { Navbar } from './components/Navbar';
 import { StorefrontView } from './components/StorefrontView';
 import { DashboardView } from './components/DashboardView';
 import { UpscLabView } from './components/UpscLabView';
 import { LiveStudioView } from './components/LiveStudioView';
+import { GuidesView } from './components/GuidesView';
 import { AdminStudioView } from './components/AdminStudioView';
 import {
   ACCENT_PRESETS,
@@ -405,16 +406,34 @@ export default function App() {
     }
   };
 
+  const handleJumpToSection = (sectionId: string) => {
+    if (activeView !== 'storefront') {
+      setActiveView('storefront');
+      window.setTimeout(() => {
+        document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth' });
+      }, 80);
+    } else {
+      document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth' });
+    }
+  };
+
+  const handleSelectView = (view: ViewId) => {
+    setActiveView(view);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  };
+
   return (
-    <div className="min-h-screen flex flex-col bg-white pb-20 md:pb-10">
+    <div className="min-h-screen flex flex-col bg-white pb-16">
       <Navbar
         activeView={activeView}
-        onSelectView={setActiveView}
+        onSelectView={handleSelectView}
+        onJumpToSection={handleJumpToSection}
         brand={brand}
         onOpenPwaModal={handleInstallPwa}
         onOpenAuthModal={() => setShowAuthModal(true)}
         currentUser={currentUser}
         apiOnline={apiOnline}
+        onToast={showToast}
       />
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 pt-8 sm:pt-10">
@@ -464,6 +483,13 @@ export default function App() {
           />
         )}
 
+        {activeView === 'guides' && (
+          <GuidesView
+            onNavigate={setActiveView}
+            onJumpToSection={handleJumpToSection}
+          />
+        )}
+
         {activeView === 'admin' && (
           <AdminStudioView
             brand={brand}
@@ -483,12 +509,28 @@ export default function App() {
         )}
       </main>
 
-      <footer className="max-w-7xl w-full mx-auto px-4 sm:px-6 pt-6 pb-4 border-t-2 border-ink flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs">
-        <span className="font-editorial font-bold text-base text-ink">{brand.academyName}</span>
-        <span className="font-mono text-[11px] text-muted">
-          {APP_BUILD_LABEL} · Built {APP_BUILD_TIME} · {apiOnline ? 'API Connected' : 'Local Fallback'}
+      <footer className="max-w-7xl w-full mx-auto px-4 sm:px-6 sm:pr-40 pt-8 pb-6 border-t border-slate-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-slate-500">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+          <span className="font-bold text-sm text-slate-900">{brand.academyName}</span>
+          <button onClick={() => setActiveView('dashboard')} className="hover:text-brand">Student App</button>
+          <button onClick={() => setActiveView('upsc')} className="hover:text-brand">Exam Lab</button>
+          <button onClick={() => setActiveView('live')} className="hover:text-brand">Live Classes</button>
+          <button onClick={() => setActiveView('guides')} className="hover:text-brand">Guides</button>
+          <button onClick={() => setActiveView('admin')} className="hover:text-brand">Admin Studio</button>
+        </div>
+        <span className="font-mono text-[11px] text-slate-400">
+          {APP_BUILD_LABEL} · {APP_BUILD_TIME} · {apiOnline ? 'API Live' : 'Local'}
         </span>
       </footer>
+
+      {/* Clean Floating Talk to Us CTA (matching real SaaS pattern) */}
+      <button
+        onClick={() => handleJumpToSection('contact')}
+        className="hidden sm:inline-flex fixed bottom-5 right-5 z-40 items-center gap-2 rounded-full bg-[#22C55E] hover:bg-[#16A34A] text-white px-5 py-3 text-sm font-semibold shadow-lg transition-colors"
+      >
+        <MessageCircle className="w-4 h-4 fill-white/15" />
+        <span>Talk to Us</span>
+      </button>
 
       {/* Auth Modal */}
       {showAuthModal && (
@@ -670,8 +712,8 @@ export default function App() {
       )}
 
       {toast && (
-        <div className="fixed bottom-24 md:bottom-6 right-4 sm:right-6 z-50 max-w-sm bg-ink text-white border-l-4 border-accent px-4 py-3 flex items-center gap-2.5 text-xs font-semibold">
-          <Check className="w-4 h-4 text-accent shrink-0" />
+        <div className="fixed bottom-20 left-1/2 -translate-x-1/2 sm:left-6 sm:translate-x-0 sm:bottom-5 z-50 max-w-sm rounded-xl bg-slate-900 text-white px-4 py-3 shadow-xl flex items-center gap-2.5 text-xs font-semibold">
+          <Check className="w-4 h-4 text-emerald-400 shrink-0" />
           <span>{toast}</span>
         </div>
       )}

@@ -1,4 +1,4 @@
-export type ViewId = 'storefront' | 'dashboard' | 'upsc' | 'live' | 'admin';
+export type ViewId = 'storefront' | 'dashboard' | 'upsc' | 'live' | 'guides' | 'admin';
 
 export type AccentPresetId = 'saffron' | 'teal' | 'indigo' | 'berry' | 'emerald';
 

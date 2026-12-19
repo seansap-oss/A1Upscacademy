@@ -1,6 +1,6 @@
 # A1 Upsc Academy — Modular Coaching & SaaS Platform
 
-**Current Build:** `Phase 4 · v4.0.0` (`2026-12-20 03:45 IST`)  
+**Current Build:** `Phase 5 · v5.0.0` (`2026-12-20 03:54 IST`)  
 **Repository:** https://github.com/seansap-oss/A1Upscacademy
 
 A sharp, editorial SaaS LMS built for the modern generation of **UPSC CSE**, **State PCS**, single teachers, and multi-branch hybrid coaching institutes — featuring **AI study tools**, **DRM watermarking**, **backend video hosting queue**, **Zoom live classes**, **Prelims CBT (+2 / -0.66)**, **Mains answer evaluation**, **daily current affairs**, and **installable PWA + Capacitor iOS/Android config**.

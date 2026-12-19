@@ -13,8 +13,8 @@ const DATA_DIR = path.join(__dirname, 'data');
 const DB_PATH = path.join(DATA_DIR, 'db.json');
 
 const PORT = Number(process.env.PORT || 3001);
-const APP_PHASE = 'Phase 4';
-const APP_VERSION = 'v4.0.0';
+const APP_PHASE = 'Phase 5';
+const APP_VERSION = 'v5.0.0';
 const DIST_DIR = path.resolve(__dirname, '..', 'dist');
 const IS_PROD = process.env.NODE_ENV === 'production';
 const REQUIRE_AUTH = process.env.REQUIRE_AUTH === 'true';
